@@ -13,6 +13,7 @@ grant usage on schema public to anon, authenticated;
 alter default privileges in schema public grant select, insert, update on tables to authenticated;
 alter default privileges in schema public grant usage on sequences to authenticated;
 alter table auth.users add column if not exists email text;
+alter table auth.users add column if not exists last_sign_in_at timestamptz;
 create or replace function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
 $$;

@@ -28,33 +28,9 @@ import Comandas from './pages/Comandas.jsx'
 import Cozinha from './pages/Cozinha.jsx'
 import OrdensServico from './pages/OrdensServico.jsx'
 import ListasCompra from './pages/ListasCompra.jsx'
+import Usuarios from './pages/Usuarios.jsx'
+import { GRUPOS, telasDoPerfil, nomeFuncao } from './lib/menu.js'
 
-const TELAS = [
-  { id: 'inicio', grupo: 'vender', nome: 'Início', icone: 'inicio', papeis: ['administrador', 'gerente'] },
-  { id: 'pdv', grupo: 'vender', nome: 'Frente de caixa', icone: 'pdv', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'comandas', grupo: 'vender', nome: 'Mesas e comandas', icone: 'mesa', papeis: ['administrador', 'gerente', 'operador'], segmento: 'restaurante' },
-  { id: 'cozinha', grupo: 'vender', nome: 'Cozinha', icone: 'relogio', papeis: ['administrador', 'gerente', 'operador'], segmento: 'restaurante' },
-  { id: 'caixa', grupo: 'vender', nome: 'Caixa', icone: 'caixa', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'os', grupo: 'vender', nome: 'Ordens de serviço', icone: 'configuracoes', papeis: ['administrador', 'gerente', 'operador'], segmento: ['servicos', 'varejo', 'outro'] },
-  { id: 'orcamentos', grupo: 'vender', nome: 'Orçamentos', icone: 'nota', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'clientes', grupo: 'vender', nome: 'Clientes', icone: 'usuario', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'produtos', grupo: 'estoque', nome: 'Produtos', icone: 'produtos', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'precos', grupo: 'estoque', nome: 'Preços e promoções', icone: 'dinheiro', papeis: ['administrador', 'gerente'] },
-  { id: 'compras', grupo: 'estoque', nome: 'Listas de compras', icone: 'nota', papeis: ['administrador', 'gerente'] },
-  { id: 'entradas', grupo: 'estoque', nome: 'Entrada de mercadorias', icone: 'estoque', papeis: ['administrador', 'gerente'] },
-  { id: 'estoque', grupo: 'estoque', nome: 'Inventário', icone: 'produtos', papeis: ['administrador', 'gerente', 'operador'] },
-  { id: 'financeiro', grupo: 'gestao', nome: 'Financeiro', icone: 'grafico', papeis: ['administrador', 'gerente'] },
-  { id: 'controlados', grupo: 'gestao', nome: 'Controlados', icone: 'alerta', papeis: ['administrador', 'gerente'], segmento: 'farmacia' },
-  { id: 'notas', grupo: 'gestao', nome: 'Notas fiscais (NF-e)', icone: 'nota', papeis: ['administrador', 'gerente'] },
-  { id: 'mdfe', grupo: 'gestao', nome: 'Manifestos (MDF-e)', icone: 'estoque', papeis: ['administrador', 'gerente'] },
-  { id: 'fiscal', grupo: 'gestao', nome: 'Fiscal', icone: 'nota', papeis: ['administrador', 'gerente'] },
-  { id: 'vendas', grupo: 'gestao', nome: 'Vendas', icone: 'vendas', papeis: ['administrador', 'gerente'] },
-  { id: 'relatorios', grupo: 'gestao', nome: 'Relatórios', icone: 'grafico', papeis: ['administrador', 'gerente'] },
-  { id: 'configuracoes', grupo: 'sistema', nome: 'Configurações', icone: 'configuracoes', papeis: ['administrador'] },
-  { id: 'revenda', grupo: 'sistema', nome: 'Revenda', icone: 'usuario', papeis: [], revendedor: true },
-]
-const GRUPOS = { vender: 'Vender', estoque: 'Estoque e compras', gestao: 'Gestão', sistema: 'Sistema' }
-const PAPEIS = { administrador: 'Administrador', gerente: 'Gerente', operador: 'Operador de caixa' }
 
 export default function App() {
   return (
@@ -81,7 +57,7 @@ function Principal() {
     if (!sessao) { setPerfil(null); setSuspensa(null); return }
     Promise.all([
       supabase.from('usuarios')
-        .select('id, nome, papel, empresa:empresas(id, razao_social, nome_fantasia, segmento, nfce_ambiente, certificado_titular)')
+        .select('id, nome, papel, funcao:funcoes(id, nome, telas, desconto_maximo), empresa:empresas(id, razao_social, nome_fantasia, segmento, nfce_ambiente, certificado_titular)')
         .eq('id', sessao.user.id).maybeSingle(),
       supabase.rpc('situacao_acesso'),
     ]).then(([{ data, error }, { data: acesso }]) => {
@@ -107,11 +83,12 @@ function Principal() {
 
 function Painel() {
   const perfil = useSessao()
-  const telas = TELAS.filter((t) => (t.revendedor ? perfil.revendedor : t.papeis.includes(perfil.papel)) && (!t.segmento || [].concat(t.segmento).includes(perfil.empresa.segmento)))
+  const telas = telasDoPerfil(perfil)
+  const pode = (id) => telas.some((t) => t.id === id)
   const [tela, setTela] = useState(() => {
     let salva
     try { salva = localStorage.getItem('tela') } catch {}
-    return telas.some((t) => t.id === salva) ? salva : telas[0].id
+    return telas.some((t) => t.id === salva) ? salva : telas[0]?.id
   })
   const ir = (t) => { setTela(t); try { localStorage.setItem('tela', t) } catch {} }
   const [escuro, setEscuro] = useState(() => document.documentElement.classList.contains('dark'))
@@ -168,7 +145,7 @@ function Painel() {
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-tinta-500 to-tinta-700 text-sm font-semibold ring-2 ring-white/10">{perfil.nome.slice(0, 1).toUpperCase()}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold leading-tight">{perfil.nome}</p>
-              <p className="text-xs text-tinta-300">{PAPEIS[perfil.papel]}</p>
+              <p className="truncate text-xs text-tinta-300">{nomeFuncao(perfil)}</p>
             </div>
             <button onClick={alternarTema} className="rounded-lg p-2 text-tinta-300 hover:bg-white/5 hover:text-white" title={escuro ? 'Tema claro' : 'Tema escuro'} aria-label={escuro ? 'Usar tema claro' : 'Usar tema escuro'}>
               <Icone nome={escuro ? 'sol' : 'lua'} className="h-4 w-4" />
@@ -199,28 +176,30 @@ function Painel() {
           </div>
         )}
         <main className="fundo-trabalho flex-1 p-4 md:p-8">
-          {tela === 'inicio' && <Inicio irPara={ir} />}
-          {tela === 'pdv' && <PDV />}
-          {tela === 'caixa' && <Caixa />}
-          {tela === 'comandas' && <Comandas />}
-          {tela === 'cozinha' && <Cozinha />}
-          {tela === 'os' && <OrdensServico />}
-          {tela === 'orcamentos' && <Orcamentos irPara={ir} />}
-          {tela === 'clientes' && <Clientes />}
-          {tela === 'produtos' && <Produtos />}
-          {tela === 'compras' && perfil.papel !== 'operador' && <ListasCompra />}
-          {tela === 'entradas' && perfil.papel !== 'operador' && <Entradas />}
-          {tela === 'precos' && perfil.papel !== 'operador' && <Precos />}
-          {tela === 'estoque' && <Estoque />}
-          {tela === 'financeiro' && perfil.papel !== 'operador' && <Financeiro />}
-          {tela === 'controlados' && perfil.papel !== 'operador' && <Controlados />}
-          {tela === 'fiscal' && perfil.papel !== 'operador' && <Fiscal />}
-          {tela === 'vendas' && perfil.papel !== 'operador' && <Vendas irPara={ir} />}
-          {tela === 'relatorios' && perfil.papel !== 'operador' && <Relatorios />}
-          {tela === 'notas' && perfil.papel !== 'operador' && <NotasFiscais />}
-          {tela === 'mdfe' && perfil.papel !== 'operador' && <Manifestos />}
-          {tela === 'configuracoes' && perfil.papel === 'administrador' && <Configuracoes />}
-          {tela === 'revenda' && perfil.revendedor && <Revenda />}
+          {!telas.length && <div className="mx-auto max-w-lg pt-16 text-center"><p className="text-lg font-semibold">Nenhuma tela liberada para a sua função</p><p className="mt-2 text-sm text-tinta-400">Peça ao administrador para ajustar a função em Usuários e funções.</p></div>}
+          {tela === 'inicio' && pode('inicio') && <Inicio irPara={ir} />}
+          {tela === 'pdv' && pode('pdv') && <PDV />}
+          {tela === 'caixa' && pode('caixa') && <Caixa />}
+          {tela === 'comandas' && pode('comandas') && <Comandas />}
+          {tela === 'cozinha' && pode('cozinha') && <Cozinha />}
+          {tela === 'os' && pode('os') && <OrdensServico />}
+          {tela === 'orcamentos' && pode('orcamentos') && <Orcamentos irPara={ir} />}
+          {tela === 'clientes' && pode('clientes') && <Clientes />}
+          {tela === 'produtos' && pode('produtos') && <Produtos />}
+          {tela === 'compras' && pode('compras') && perfil.papel !== 'operador' && <ListasCompra />}
+          {tela === 'entradas' && pode('entradas') && perfil.papel !== 'operador' && <Entradas />}
+          {tela === 'precos' && pode('precos') && perfil.papel !== 'operador' && <Precos />}
+          {tela === 'estoque' && pode('estoque') && <Estoque />}
+          {tela === 'financeiro' && pode('financeiro') && perfil.papel !== 'operador' && <Financeiro />}
+          {tela === 'controlados' && pode('controlados') && perfil.papel !== 'operador' && <Controlados />}
+          {tela === 'fiscal' && pode('fiscal') && perfil.papel !== 'operador' && <Fiscal />}
+          {tela === 'vendas' && pode('vendas') && perfil.papel !== 'operador' && <Vendas irPara={ir} />}
+          {tela === 'relatorios' && pode('relatorios') && perfil.papel !== 'operador' && <Relatorios />}
+          {tela === 'notas' && pode('notas') && perfil.papel !== 'operador' && <NotasFiscais />}
+          {tela === 'mdfe' && pode('mdfe') && perfil.papel !== 'operador' && <Manifestos />}
+          {tela === 'usuarios' && pode('usuarios') && <Usuarios />}
+          {tela === 'configuracoes' && pode('configuracoes') && perfil.papel === 'administrador' && <Configuracoes />}
+          {tela === 'revenda' && pode('revenda') && perfil.revendedor && <Revenda />}
         </main>
       </div>
     </div>

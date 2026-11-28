@@ -182,7 +182,21 @@ const SUGESTAO_COMPRA = [
   { produto_id: 'p6', descricao: 'Protetor solar FPS 50, 120 ml', unidade: 'UN', estoque_atual: 7, estoque_minimo: 6, vendido: 39, media_dia: 1.3, sugerida: 13, motivo: 'consumo', custo: 31, fornecedor_id: 'f1' },
 ]
 
+const FUNCOES = [
+  { id: 'fn1', nome: 'Caixa', nivel: 'operador', telas: ['caixa', 'clientes', 'orcamentos', 'pdv'], desconto_maximo: 5, ativa: true, criado_em: '2026-11-20T12:00:00Z' },
+  { id: 'fn2', nome: 'Estoquista', nivel: 'operador', telas: ['estoque', 'produtos'], desconto_maximo: 0, ativa: true, criado_em: '2026-11-20T12:05:00Z' },
+  { id: 'fn3', nome: 'Farmacêutico responsável', nivel: 'gerente', telas: ['clientes', 'compras', 'controlados', 'entradas', 'estoque', 'pdv', 'produtos', 'relatorios'], desconto_maximo: 15, ativa: true, criado_em: '2026-11-21T12:00:00Z' },
+]
+const USUARIOS_EMPRESA = [
+  { id: 'u1', nome: 'Carlos Lima', email: 'carlos@farmafamilia.com.br', papel: 'administrador', ativo: true, funcao_id: null, ultimo_acesso: h(7, 52), eu: true },
+  { id: 'u3', nome: 'Brenda Souza', email: 'brenda@farmafamilia.com.br', papel: 'gerente', ativo: true, funcao_id: 'fn3', ultimo_acesso: h(8, 10) },
+  { id: 'u2', nome: 'Naldo Pereira', email: 'naldo@farmafamilia.com.br', papel: 'operador', ativo: true, funcao_id: 'fn1', ultimo_acesso: h(7, 58) },
+  { id: 'u4', nome: 'Rita Moraes', email: 'rita@farmafamilia.com.br', papel: 'operador', ativo: true, funcao_id: 'fn2', ultimo_acesso: null },
+  { id: 'u5', nome: 'José Almeida', email: 'jose@farmafamilia.com.br', papel: 'operador', ativo: false, funcao_id: null, ultimo_acesso: '2026-10-30T21:00:00Z' },
+]
+
 const TABELAS = {
+  funcoes: FUNCOES,
   listas_compra: LISTAS_COMPRA, lista_compra_itens: LISTA_COMPRA_ITENS,
   ordens_servico: ORDENS, os_itens: OS_ITENS,
   mesas: MESAS, comandas: COMANDAS, comanda_itens: COMANDA_ITENS,
@@ -560,6 +574,7 @@ export const clienteDemo = {
         return { produto_id: i.produto_id, preco: promo?.preco ?? p.preco_venda, preco_base: p.preco_venda, origem: promo?.origem ?? 'base', nome: promo?.nome ?? null }
       }), error: null }
     }
+    if (nome === 'usuarios_empresa') return { data: USUARIOS_EMPRESA, error: null }
     if (nome === 'sugestao_compra') return { data: SUGESTAO_COMPRA.filter((x) => (args.p_cobertura > 0 ? true : x.estoque_atual <= x.estoque_minimo)).map((x) => (args.p_cobertura > 0 ? x : { ...x, sugerida: Math.max(x.estoque_minimo - x.estoque_atual, 0), motivo: x.estoque_atual <= 0 ? 'zerado' : 'minimo' })).filter((x) => !args.p_fornecedor || x.fornecedor_id === args.p_fornecedor), error: null }
     if (nome === 'fluxo_caixa') return { data: fluxoDemo(args), error: null }
     if (nome === 'dre') return { data: dreDemo(args), error: null }
@@ -567,7 +582,7 @@ export const clienteDemo = {
     if (nome === 'relatorio_contas') return { data: relatorioDemo(args), error: null }
     return { data: RPC[nome] ?? null, error: null }
   },
-  functions: { invoke: async (n, { body } = {}) => n === 'resumo' ? { data: { paragrafos: textoPorRegras(INDICADORES_DEMO), fonte: 'regras', aviso: null }, error: null } : n === 'pix' ? { data: pixDemo(body), error: null } : body?.acao === 'transmitir' ? { data: { autorizadas: 0, rejeitadas: 0, sem_comunicacao: true, mensagens: [] }, error: null } : ({ data: { titular: EMP.certificado_titular, validade: EMP.certificado_validade, sefaz: { codigo: '107', mensagem: 'Serviço em Operação' } }, error: null }) },
+  functions: { invoke: async (n, { body } = {}) => n === 'usuarios' ? { data: body?.acao === 'criar' ? { id: 'novo', email: String(body.email).trim().toLowerCase() } : { ok: true }, error: null } : n === 'resumo' ? { data: { paragrafos: textoPorRegras(INDICADORES_DEMO), fonte: 'regras', aviso: null }, error: null } : n === 'pix' ? { data: pixDemo(body), error: null } : body?.acao === 'transmitir' ? { data: { autorizadas: 0, rejeitadas: 0, sem_comunicacao: true, mensagens: [] }, error: null } : ({ data: { titular: EMP.certificado_titular, validade: EMP.certificado_validade, sefaz: { codigo: '107', mensagem: 'Serviço em Operação' } }, error: null }) },
 }
 
 export const criarCliente = () => clienteDemo
