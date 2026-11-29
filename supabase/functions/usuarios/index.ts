@@ -3,6 +3,7 @@
 // Ações (POST JSON):
 //   { acao: "criar", nome, email, senha, papel?, funcao_id? }
 //   { acao: "senha", usuario_id, senha }
+//   { acao: "criar_convidado", email, senha }   — revenda: cria o login de quem já tem convite (ex.: administrador de empresa nova)
 import { createClient } from "@supabase/supabase-js";
 import { validarNovo, validarSenha, ErroUsuario } from "./regras.ts";
 
@@ -69,11 +70,38 @@ async function senha(adm: { id: string; empresa_id: string }, corpo: Record<stri
   return { ok: true };
 }
 
+// Revenda: o convite já diz a empresa, o nome e a função; aqui só nasce o login com a senha inicial,
+// e o gatilho do banco transforma o convite em usuário
+async function criarConvidado(req: Request, corpo: Record<string, unknown>) {
+  const token = req.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
+  const { data, error } = await servico.auth.getUser(token);
+  if (error || !data.user) throw new ErroUsuario("Sessão inválida. Entre novamente.");
+  const { data: rev } = await servico.from("revendedores").select("user_id").eq("user_id", data.user.id).maybeSingle();
+  if (!rev) throw new ErroUsuario("Somente a revenda cria o acesso de convidados.");
+  const email = String(corpo.email ?? "").trim().toLowerCase();
+  const senhaInicial = validarSenha(corpo.senha);
+  const { data: convite } = await servico.from("convites").select("email, empresa_id").ilike("email", email).is("usado_em", null).maybeSingle();
+  if (!convite) throw new ErroUsuario("Não há convite pendente para este e-mail.");
+  const { data: criado, error: e1 } = await servico.auth.admin.createUser({ email, password: senhaInicial, email_confirm: true });
+  if (e1 || !criado.user) {
+    if (/already|registered|exists/i.test(String(e1?.message))) throw new ErroUsuario("Este e-mail já tem um login. Ele pode entrar com a senha que já usa.");
+    throw new Error(String(e1?.message ?? "Falha ao criar o login"));
+  }
+  const { data: u } = await servico.from("usuarios").select("id").eq("id", criado.user.id).maybeSingle();
+  if (!u) {
+    await servico.auth.admin.deleteUser(criado.user.id);
+    throw new ErroUsuario("O convite não foi aplicado. Confira o e-mail e tente de novo.");
+  }
+  await servico.from("auditoria").insert({ empresa_id: convite.empresa_id, usuario_id: data.user.id, acao: "usuario_criado", entidade: "usuarios", entidade_id: criado.user.id, detalhes: { email, via: "revenda" } });
+  return { id: criado.user.id, email };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
-    const adm = await administrador(req);
     const corpo = await req.json().catch(() => ({}));
+    if (corpo.acao === "criar_convidado") return resposta(await criarConvidado(req, corpo));
+    const adm = await administrador(req);
     if (corpo.acao === "criar") return resposta(await criar(adm, corpo));
     if (corpo.acao === "senha") return resposta(await senha(adm, corpo));
     throw new ErroUsuario("Ação desconhecida.");

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, mensagemErro } from '../lib/supabase.js'
 import { dinheiro, dataHora, lerNumero } from '../lib/formato.js'
+import { chamarFuncao } from '../lib/servidor.js'
+import { gerarSenha } from './Usuarios.jsx'
 import { Botao, Cabecalho, Campo, Confirmacao, Etiqueta, Icone, Indicador, Lista, TelaSuspensa, Vazio, useAviso } from '../components/ui.jsx'
 
 const UFS = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].map((u) => ({ valor: u, texto: u }))
@@ -85,7 +87,7 @@ export default function Revenda() {
     <div className="mx-auto max-w-7xl">
       <Cabecalho titulo="Revenda" descricao="Empresas clientes, mensalidades do sistema e uso de cada loja">
         <Botao variante="secundario" icone="relogio" onClick={() => setGerar(true)}>Gerar mensalidades do mês</Botao>
-        <Botao icone="mais" onClick={() => setForm({ novo: true, segmento: 'varejo', regime_tributario: 'simples', plano: 'completo', dia_vencimento: 10, mensalidade: '', cliente_desde: hoje(), contato: {} })}>Nova empresa</Botao>
+        <Botao icone="mais" onClick={() => setForm({ novo: true, admin_senha: gerarSenha(), segmento: 'varejo', regime_tributario: 'simples', plano: 'completo', dia_vencimento: 10, mensalidade: '', cliente_desde: hoje(), contato: {} })}>Nova empresa</Botao>
       </Cabecalho>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -139,6 +141,7 @@ export default function Revenda() {
 function FormEmpresa({ form, setForm, onSalvo }) {
   const avisar = useAviso()
   const [salvando, setSalvando] = useState(false)
+  const [criado, setCriado] = useState(null)
   const m = (c) => (e) => setForm((f) => ({ ...f, [c]: e?.target ? e.target.value : e }))
   const mc = (c) => (e) => setForm((f) => ({ ...f, contato: { ...(f.contato ?? {}), [c]: e.target.value } }))
 
@@ -150,15 +153,24 @@ function FormEmpresa({ form, setForm, onSalvo }) {
       regime_tributario: form.regime_tributario, plano: form.plano, mensalidade: valor, dia_vencimento: form.dia_vencimento,
       cliente_desde: form.cliente_desde, contato: form.contato ?? {}, obs_revenda: form.obs_revenda,
     }
+    if (form.novo && !(String(form.admin_senha ?? '').length >= 8 && /[A-Za-z]/.test(form.admin_senha) && /\d/.test(form.admin_senha))) { avisar('Senha inicial: pelo menos 8 caracteres, com letras e números.', 'erro'); return }
     setSalvando(true)
     const { error } = form.novo
       ? await supabase.rpc('revenda_criar_empresa', { p_dados: dados, p_admin_nome: form.admin_nome, p_admin_email: form.admin_email })
       : await supabase.rpc('revenda_atualizar_empresa', { p_empresa: form.id, p_dados: dados })
+    if (error) { setSalvando(false); avisar(mensagemErro(error), 'erro'); return }
+    if (form.novo) {
+      const r = await chamarFuncao('usuarios', { acao: 'criar_convidado', email: form.admin_email, senha: form.admin_senha })
+      setSalvando(false)
+      if (r.erro) { avisar(`Empresa cadastrada, mas o login não foi criado: ${r.erro} ${form.admin_nome} ainda pode criar a senha em Primeiro acesso.`, 'erro'); onSalvo(); return }
+      setCriado({ nome: form.admin_nome, email: r.dados.email, senha: form.admin_senha })
+      return
+    }
     setSalvando(false)
-    if (error) { avisar(mensagemErro(error), 'erro'); return }
-    avisar(form.novo ? `Empresa cadastrada. Peça a ${form.admin_nome} para criar a senha com o e-mail ${form.admin_email.trim().toLowerCase()}.` : 'Dados da empresa salvos.')
+    avisar('Dados da empresa salvos.')
     onSalvo()
   }
+  if (criado) return <Credenciais {...criado} onFechar={onSalvo} />
 
   return (
     <TelaSuspensa aberta titulo={form.novo ? 'Nova empresa cliente' : 'Editar empresa'} subtitulo={form.novo ? 'Os dados fiscais completos o próprio cliente preenche em Configurações' : form.razao_social}
@@ -191,10 +203,11 @@ function FormEmpresa({ form, setForm, onSalvo }) {
           <div className="sm:col-span-3"><Campo rotulo="Observações internas" ajuda="Só a revenda vê"><textarea className="campo" rows={2} value={form.obs_revenda ?? ''} onChange={m('obs_revenda')} /></Campo></div>
         </section>
         {form.novo && (
-          <section className="grid gap-3 border-t border-papel-200 pt-4 sm:grid-cols-2 dark:border-noite-700">
-            <h3 className="titulo-secao sm:col-span-2">Administrador da empresa</h3>
+          <section className="grid gap-3 border-t border-papel-200 pt-4 sm:grid-cols-3 dark:border-noite-700">
+            <h3 className="titulo-secao sm:col-span-3">Administrador da empresa</h3>
             <Campo rotulo="Nome"><input className="campo" value={form.admin_nome ?? ''} onChange={m('admin_nome')} /></Campo>
-            <Campo rotulo="E-mail de acesso" ajuda="Ele cria a senha no primeiro acesso, com este e-mail"><input className="campo" inputMode="email" value={form.admin_email ?? ''} onChange={m('admin_email')} /></Campo>
+            <Campo rotulo="E-mail de acesso (login)"><input className="campo" inputMode="email" value={form.admin_email ?? ''} onChange={m('admin_email')} /></Campo>
+            <Campo rotulo="Senha inicial"><div className="flex gap-2"><input className="campo num min-w-0 flex-1" autoComplete="new-password" value={form.admin_senha ?? ''} onChange={m('admin_senha')} /><Botao variante="secundario" onClick={() => setForm((f) => ({ ...f, admin_senha: gerarSenha() }))}>Gerar</Botao></div></Campo>
           </section>
         )}
       </div>
@@ -209,6 +222,7 @@ function DetalheCliente({ cliente: c, onFechar, onEditar, onMudou }) {
   const [motivo, setMotivo] = useState('')
   const [pagar, setPagar] = useState(null)
   const [convite, setConvite] = useState(null)
+  const [criado, setCriado] = useState(null)
   const [enviando, setEnviando] = useState(false)
 
   const carregarMens = () => supabase.rpc('revenda_mensalidades', { p_empresa: c.id }).then(({ data }) => setMens(data ?? []))
@@ -234,9 +248,11 @@ function DetalheCliente({ cliente: c, onFechar, onEditar, onMudou }) {
   const convidar = async () => {
     setEnviando(true)
     const { error } = await supabase.rpc('revenda_convidar', { p_empresa: c.id, p_nome: convite.nome, p_email: convite.email, p_papel: convite.papel })
+    if (error) { setEnviando(false); avisar(mensagemErro(error), 'erro'); return }
+    const r = await chamarFuncao('usuarios', { acao: 'criar_convidado', email: convite.email, senha: convite.senha })
     setEnviando(false)
-    if (error) { avisar(mensagemErro(error), 'erro'); return }
-    avisar(`Convite criado. ${convite.nome} entra com o e-mail ${convite.email.trim().toLowerCase()} e cria a senha.`)
+    if (r.erro) { avisar(`Convite criado, mas o login não: ${r.erro} A pessoa ainda pode criar a senha em Primeiro acesso.`, 'erro'); setConvite(null); onMudou(); return }
+    setCriado({ nome: convite.nome, email: r.dados.email, senha: convite.senha })
     setConvite(null); onMudou()
   }
 
@@ -247,7 +263,7 @@ function DetalheCliente({ cliente: c, onFechar, onEditar, onMudou }) {
         {c.ativa && !c.bloqueada_em && <Botao variante="secundario" onClick={() => setAcao('suspender')}>Suspender acesso</Botao>}
         {(c.bloqueada_em || !c.ativa) && <Botao variante="secundario" onClick={() => setAcao('reativar')}>Reativar acesso</Botao>}
         {c.ativa && <Botao variante="secundario" onClick={() => setAcao('encerrar')}>Encerrar contrato</Botao>}
-        <Botao variante="secundario" icone="usuario" onClick={() => setConvite({ nome: '', email: '', papel: 'administrador' })}>Convidar usuário</Botao>
+        <Botao variante="secundario" icone="usuario" onClick={() => setConvite({ nome: '', email: '', papel: 'administrador', senha: gerarSenha() })}>Convidar usuário</Botao>
         <Botao onClick={onEditar}>Editar dados</Botao>
       </>}>
       <div className="space-y-5">
@@ -341,18 +357,35 @@ function DetalheCliente({ cliente: c, onFechar, onEditar, onMudou }) {
       </TelaSuspensa>
     )}
 
+    {criado && <Credenciais {...criado} onFechar={() => setCriado(null)} />}
     {convite && (
       <TelaSuspensa aberta titulo="Convidar usuário" subtitulo={c.nome_fantasia || c.razao_social} onFechar={() => setConvite(null)}
         rodape={<>
           <Botao variante="secundario" onClick={() => setConvite(null)}>Cancelar</Botao>
-          <Botao onClick={convidar} carregando={enviando}>Criar convite</Botao>
+          <Botao onClick={convidar} carregando={enviando}>Criar acesso</Botao>
         </>}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Campo rotulo="Nome"><input className="campo" value={convite.nome} onChange={(e) => setConvite((x) => ({ ...x, nome: e.target.value }))} autoFocus /></Campo>
           <Campo rotulo="Papel"><Lista valor={convite.papel} opcoes={PAPEIS} onMudar={(v) => setConvite((x) => ({ ...x, papel: v }))} /></Campo>
-          <div className="sm:col-span-2"><Campo rotulo="E-mail de acesso" ajuda="A pessoa cria a senha no primeiro acesso, com este e-mail"><input className="campo" inputMode="email" value={convite.email} onChange={(e) => setConvite((x) => ({ ...x, email: e.target.value }))} /></Campo></div>
+          <Campo rotulo="E-mail de acesso (login)"><input className="campo" inputMode="email" value={convite.email} onChange={(e) => setConvite((x) => ({ ...x, email: e.target.value }))} /></Campo>
+          <Campo rotulo="Senha inicial"><div className="flex gap-2"><input className="campo num min-w-0 flex-1" autoComplete="new-password" value={convite.senha} onChange={(e) => setConvite((x) => ({ ...x, senha: e.target.value }))} /><Botao variante="secundario" onClick={() => setConvite((x) => ({ ...x, senha: gerarSenha() }))}>Gerar</Botao></div></Campo>
         </div>
       </TelaSuspensa>
     )}
   </>)
+}
+
+// Dados de acesso criados pela revenda: mostrados uma única vez
+function Credenciais({ nome, email, senha, onFechar }) {
+  return (
+    <TelaSuspensa aberta titulo="Acesso criado" subtitulo={`Passe estes dados para ${nome}`} largura="max-w-md" onFechar={onFechar}
+      rodape={<Botao onClick={onFechar}>Concluir</Botao>}>
+      <dl className="space-y-3 rounded-xl border border-papel-200 p-4 dark:border-noite-700">
+        <div><dt className="text-sm text-tinta-400">Endereço</dt><dd className="font-semibold">{window.location.origin}{window.location.pathname}</dd></div>
+        <div><dt className="text-sm text-tinta-400">E-mail</dt><dd className="font-semibold">{email}</dd></div>
+        <div><dt className="text-sm text-tinta-400">Senha inicial</dt><dd className="num text-lg font-semibold">{senha}</dd></div>
+      </dl>
+      <p className="mt-3 text-sm text-tinta-400">Esta senha não aparece de novo. Depois, o administrador da empresa redefine senhas em Usuários e funções.</p>
+    </TelaSuspensa>
+  )
 }
